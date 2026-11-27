@@ -1,55 +1,138 @@
-import streamlit as st
-import pandas as pd
-import numpy as np
-import joblib
-from preparar_dados import ROOT,DATA,OUT,MODELS,GRAPH,FEATURES
+import html
 import json
+import numpy as np
+import pandas as pd
+import joblib
+import streamlit as st
+from preparar_dados import DATA, OUT, MODELS, GRAPH
 from otimizar import predict_bundle
-st.set_page_config(page_title='Imóveis RS | RNA',layout='wide')
-st.title('Imóveis RS — estimativa com redes neurais')
-st.caption('Porto Alegre | Dados reais de ITBI de 2025 e 2026')
-st.warning('Estimativa da base de cálculo do ITBI, não do preço efetivo de venda. Não substitui avaliação profissional.')
-if not (MODELS/'melhor_rna.joblib').exists(): st.error('Execute preparar_dados.py e treinar.py primeiro.'); st.stop()
-@st.cache_resource
-def carregar(): return joblib.load(MODELS/'melhor_rna.joblib')
-@st.cache_data
-def dados(): return pd.read_csv(DATA/'imoveis.csv',dtype={'cep3':str}),pd.read_csv(OUT/'cobertura.csv',dtype={'cep3':str})
-b=carregar(); d,c=dados(); t1,t2,t3,t4=st.tabs(['Previsão V1','Desempenho V1','Auditoria','Modelo V2'])
-with t1:
-    st.write('Modelo: '+b['nome']); tipo=st.selectbox('Tipo',['Apartamento','Casa']); sub=c[(c.tipo==tipo)&(c.n>=5)]; bairro=st.selectbox('Bairro',sorted(sub.bairro.unique())); cep=st.selectbox('Região do CEP (3 primeiros dígitos)',sorted(sub.loc[sub.bairro.eq(bairro),'cep3'].unique())); a=st.number_input('Área privativa (m²)',min_value=1.,value=80.); total=st.number_input('Área construída total (m²)',min_value=1.,value=100.); terreno=st.number_input('Área do terreno (m²)',min_value=0.,value=200.) if tipo=='Casa' else 0.; desconhecido=st.checkbox('Idade desconhecida'); idade=None if desconhecido else st.number_input('Idade do imóvel (anos)',min_value=0,max_value=200,value=15)
-    if st.button('Estimar valor',type='primary'):
-        if total<a: st.error('A área total deve ser maior ou igual à área privativa.'); st.stop()
-        x=pd.DataFrame([[tipo,bairro,cep,a,total,terreno,np.nan if idade is None else idade]],columns=FEATURES); treino=d[(d.split=='treino')&(d.tipo==tipo)&(d.bairro==bairro)&(d.cep3==cep)]; st.caption(f'{len(treino)} registros de treinamento nesta combinação de localização e tipo.')
-        if any(x[k].iloc[0]<treino[k].min() or x[k].iloc[0]>treino[k].max() for k in ['area_privativa','area_total','area_terreno']): st.warning('Área fora da faixa observada nesta combinação. Estimativa pode ser pouco confiável.')
-        p=float(np.expm1(b['model'].predict(b['pre'].transform(x))+b['center'])[0]); st.metric('Valor fiscal estimado','R$ '+f'{max(p,0):,.2f}'.replace(',','X').replace('.',',').replace('X','.'))
-with t2:
-    r=json.loads((OUT/'teste.json').read_text()); st.write('Teste temporal independente — '+r['modelo']); cols=st.columns(4)
-    for col,k in zip(cols,['R2','MAE','RMSE','MAPE']): col.metric(k,f'{r[k]:,.4f}' if k=='R2' else f'{r[k]:,.2f}')
-    st.dataframe(pd.read_csv(OUT/'validacao.csv'),hide_index=True); st.caption('Comparação na validação; seleção pelo menor MAE entre RNAs.')
-    for g in sorted(GRAPH.glob('*.png')): st.image(str(g))
-    p=pd.read_csv(OUT/'previsoes.csv'); p['erro_absoluto']=(p.real-p.previsto).abs(); st.subheader('Erro por tipo'); st.dataframe(p.groupby('tipo').erro_absoluto.agg(['count','mean','median']))
-with t3:
-    st.json(json.loads((OUT/'auditoria.json').read_text(encoding='utf-8'))); st.bar_chart(d.bairro.value_counts().head(20)); st.write('Registros por mês'); st.bar_chart(d.groupby(d.data.str[:7]).size())
 
-with t4:
-    st.subheader('RNA otimizada — versão 2')
-    if not (MODELS/'rna_v2.joblib').exists():
-        st.info('Execute py otimizar.py --modo rapido para treinar a versão 2.')
-    else:
-        @st.cache_resource
-        def carregar_v2(): return joblib.load(MODELS/'rna_v2.joblib')
-        @st.cache_data
-        def dados_v2(): return pd.read_csv(DATA/'imoveis_v2.csv',dtype={'cep3':str,'cep5':str,'cep8':str})
-        b2=carregar_v2(); d2=dados_v2(); r2=json.loads((OUT/'teste_v2.json').read_text()); st.write(b2['nome'])
-        cols=st.columns(4)
-        for col,k,meta in zip(cols,['R2','MAE','RMSE','MAPE'],[.85,90000,300000,15]): col.metric(k,f'{r2[k]:,.4f}' if k=='R2' else f'{r2[k]:,.2f}'); col.caption(f'Meta: {meta} | '+('Atingida' if (r2[k]>=meta if k=='R2' else r2[k]<=meta) else 'Não atingida'))
-        st.caption('Teste retrospectivo de 2026; não constitui confirmação independente da nova versão.')
-        q=d2[d2.split.eq('treino')]; tipo2=st.selectbox('Tipo de imóvel',sorted(q.tipo.unique()),key='v2_tipo'); q=q[q.tipo.eq(tipo2)]; bairro2=st.selectbox('Bairro',sorted(q.bairro.unique()),key='v2_bairro'); q=q[q.bairro.eq(bairro2)]; rua=st.selectbox('Logradouro',sorted(q.rua.unique()),key='v2_rua'); q=q[q.rua.eq(rua)]; cep8=st.selectbox('CEP',sorted(q.cep8.unique()),key='v2_cep'); subtipo=st.selectbox('Categoria residencial',sorted(q.subtipo.unique()),key='v2_subtipo'); a2=st.number_input('Área privativa V2 (m²)',min_value=1.,value=80.); t2a=st.number_input('Área total V2 (m²)',min_value=1.,value=100.); l2=st.number_input('Área terreno V2 (m²)',min_value=0.,value=200.) if tipo2=='Casa' else 0.; unknown=st.checkbox('Idade desconhecida V2'); i2=np.nan if unknown else st.number_input('Idade V2',min_value=0,max_value=200,value=15)
-        if st.button('Estimar com V2'):
-            if t2a<a2: st.error('Área total menor que privativa.')
+st.set_page_config(page_title='Imóvel RS | Inteligência imobiliária', page_icon='🏙️', layout='wide')
+st.markdown('''<style>
+.block-container {max-width: 1250px; padding-top: 2rem; padding-bottom: 3rem;}
+[data-testid="stSidebar"] {background:#0E1522;}
+[data-testid="stSidebar"] * {color:#F7FAFF !important;}
+[data-testid="stSidebar"] [role="radiogroup"] {gap:12px;}
+.hero {background:linear-gradient(115deg,#0E1522,#18263A);padding:32px 36px;border-left:5px solid #2965F5;border-radius:12px;color:#fff;margin-bottom:24px;}
+.hero h1 {color:white;font-size:36px;margin:8px 0;letter-spacing:-1px;}
+.hero p {color:#DEE6F2;margin:0;font-size:15px;}
+.eyebrow {color:#20C9C5;font-size:12px;font-weight:700;letter-spacing:2px;}
+.result {background:#0E1522;border-radius:12px;border-left:4px solid #20C9C5;padding:26px;color:white;min-height:150px;}
+.result small {color:#9BAABC;} .result h2 {color:#B6F32D;font-size:32px;margin:12px 0;}
+[data-testid="stMetric"] {background:#fff;border:1px solid #D8E0EC;border-radius:12px;padding:16px;}
+[data-testid="stMetricValue"] {font-size:26px;}
+.stButton button[kind="primary"] {background:#2965F5;border-color:#2965F5;color:white;}
+.stButton button {border-radius:9px;min-height:46px;font-weight:600;}
+</style>''', unsafe_allow_html=True)
+
+def money(v):
+    return 'R$ '+f'{v:,.2f}'.replace(',','_').replace('.',',').replace('_','.')
+def decimal(v,n=2): return f'{v:.{n}f}'.replace('.',',')
+def hero(kicker,title,desc):
+    st.markdown(f'<div class="hero"><div class="eyebrow">{kicker}</div><h1>{title}</h1><p>{desc}</p></div>',unsafe_allow_html=True)
+
+@st.cache_resource
+def load_model(stamp): return joblib.load(MODELS/'rna_v2.joblib')
+@st.cache_data
+def load_data(stamp): return pd.read_csv(DATA/'imoveis_v2.csv',dtype={'cep3':str,'cep5':str,'cep8':str})
+def read_json(name):
+    p=OUT/name
+    return json.loads(p.read_text(encoding='utf-8')) if p.exists() else None
+
+def show_table(name):
+    p=OUT/name
+    if p.exists(): st.dataframe(pd.read_csv(p),hide_index=True,use_container_width=True)
+    else: st.info('Relatório ainda não disponível. Execute o treinamento.')
+
+with st.sidebar:
+    st.markdown('## IMÓVEL RS')
+    st.caption('INTELIGÊNCIA IMOBILIÁRIA')
+    st.markdown('---')
+    page=st.radio('Navegação',['Estimativa de valor','Desempenho do modelo','Base de dados','Sobre o projeto'],label_visibility='collapsed')
+    st.markdown('---')
+    st.caption('PORTO ALEGRE · RS\n\nITBI 2025–2026\n\nProjeto acadêmico de inteligência artificial')
+
+r=read_json('teste_v2.json')
+audit=read_json('auditoria.json')
+if page=='Estimativa de valor':
+    hero('AVALIAÇÃO IMOBILIÁRIA • RNA','Estime o valor de um imóvel','Informe as características de uma casa ou apartamento em Porto Alegre.')
+    mp=MODELS/'rna_v2.joblib'; dp=DATA/'imoveis_v2.csv'
+    if not mp.exists() or not dp.exists():
+        st.warning('O modelo ou a base processada não está disponível neste computador.')
+        st.markdown('Baixe os arquivos oficiais do ITBI para `dados/brutos` e execute:')
+        st.code('py otimizar.py --modo completo',language='powershell'); st.stop()
+    b=load_model(mp.stat().st_mtime); d=load_data(dp.stat().st_mtime)
+    q=d[d.split.eq('treino')].copy()
+    left,right=st.columns([1.45,1],gap='large')
+    with left:
+        with st.container(border=True):
+            st.subheader('01 / Localização')
+            tipo=st.radio('Tipo de imóvel', sorted(q.tipo.dropna().unique()),horizontal=True)
+            q=q[q.tipo.eq(tipo)]
+            bairro=st.selectbox('Bairro',sorted(q.bairro.dropna().unique()))
+            q=q[q.bairro.eq(bairro)]
+            rua=st.selectbox('Logradouro',sorted(q.rua.dropna().unique()))
+            q=q[q.rua.eq(rua)]
+            cep=st.selectbox('CEP',sorted(q.cep8.dropna().unique()))
+            q=q[q.cep8.eq(cep)]
+            subtipo=st.selectbox('Categoria residencial',sorted(q.subtipo.dropna().unique()))
+            q=q[q.subtipo.eq(subtipo)]
+        with st.container(border=True):
+            st.subheader('02 / Características')
+            c1,c2=st.columns(2)
+            a=c1.number_input('Área privativa (m²)',min_value=1.,value=80.,step=5.)
+            t=c2.number_input('Área construída total (m²)',min_value=1.,value=100.,step=5.)
+            l=st.number_input('Área do terreno (m²)',min_value=0.,value=200. if tipo=='Casa' else 0.,step=10.,key='terreno_'+tipo)
+            unknown=st.checkbox('Não sei a idade do imóvel')
+            idade=np.nan if unknown else st.number_input('Idade do imóvel (anos)',min_value=0,max_value=200,value=15)
+        run=st.button('Calcular estimativa',type='primary',use_container_width=True)
+    with right:
+        st.subheader('Resultado da avaliação')
+        if run and t<a:
+            st.error('A área construída total deve ser maior ou igual à privativa.')
+        elif run:
+            x=pd.DataFrame([dict(tipo=tipo,bairro=bairro,cep3=cep[:3],cep5=cep[:5],cep8=cep,rua=rua,subtipo=subtipo,area_privativa=a,area_total=t,area_terreno=l,idade=idade)])
+            p=float(predict_bundle(b,x)[0])
+            if not np.isfinite(p) or p<=0: st.error('Não foi possível obter uma estimativa válida.')
             else:
-                x=pd.DataFrame([dict(tipo=tipo2,bairro=bairro2,cep3=cep8[:3],cep5=cep8[:5],cep8=cep8,rua=rua,subtipo=subtipo,area_privativa=a2,area_total=t2a,area_terreno=l2,idade=i2)]); p=float(predict_bundle(b2,x)[0]); st.metric('Valor fiscal estimado V2',f'R$ {p:,.2f}'); n=len(q[q.cep8.eq(cep8)]); st.caption(f'{n} registros históricos neste logradouro e CEP.');
-                if n<5 or any(x[k].iloc[0]<q[k].min() or x[k].iloc[0]>q[k].max() for k in ['area_privativa','area_total','area_terreno']): st.warning('Cobertura reduzida ou área fora da faixa histórica; maior incerteza.')
-        st.dataframe(pd.read_csv(OUT/'validacao_v2.csv'),hide_index=True)
-        for k in ['tipo','bairro','faixa']: st.write('Erros por '+k); st.dataframe(pd.read_csv(OUT/f'erros_v2_{k}.csv'),hide_index=True)
-        for g in sorted(GRAPH.glob('*_v2.png')): st.image(str(g))
+                st.markdown(f'<div class="result"><small>VALOR FISCAL ESTIMADO</small><h2>{money(p)}</h2><small>Estimativa calculada pela rede neural</small></div>',unsafe_allow_html=True)
+                st.metric('Valor estimado por m² privativo',money(p/a))
+                st.metric('Registros históricos nesta combinação',len(q))
+                st.caption(f'{tipo} · {bairro} · {a:g} m² privativos')
+                if len(q)<5 or any(x[k].iloc[0]<q[k].min() or x[k].iloc[0]>q[k].max() for k in ['area_privativa','area_total','area_terreno']): st.warning('Poucos exemplos comparáveis ou áreas fora da faixa histórica. Interprete com cautela.')
+        else:
+            st.markdown('<div class="result"><small>VALOR FISCAL ESTIMADO</small><h2>R$ —</h2><small>Preencha os dados e calcule a estimativa.</small></div>',unsafe_allow_html=True)
+        st.info('O resultado estima a base de cálculo do ITBI, não o preço efetivo de venda. Não substitui avaliação profissional.')
+        if r:
+            st.caption('Desempenho histórico do modelo em teste retrospectivo')
+            c1,c2=st.columns(2); c1.metric('R²',decimal(r['R2'],4)); c2.metric('MAPE',decimal(r['MAPE'])+'%')
+elif page=='Desempenho do modelo':
+    hero('ANÁLISE EXPERIMENTAL','Desempenho da rede neural','Métricas, experimentos e diagnóstico dos erros de previsão.')
+    if r:
+        cols=st.columns(4)
+        for c,label,v in zip(cols,['R²','MAPE','MAE','RMSE'],[decimal(r['R2'],4),decimal(r['MAPE'])+'%',money(r['MAE']),money(r['RMSE'])]): c.metric(label,v)
+        st.caption('Teste retrospectivo de 2026 • '+r['modelo']+' • R² não equivale à acurácia.')
+    else: st.info('Treine o modelo para gerar as métricas.')
+    st.subheader('Comparação das arquiteturas na validação')
+    show_table('validacao_v2.csv')
+    c1,c2=st.columns(2)
+    for c,name,title in [(c1,'comparacao_v2.png','Erro por arquitetura'),(c2,'real_previsto_v2.png','Valores reais × previstos')]:
+        with c:
+            st.markdown('**'+title+'**')
+            if (GRAPH/name).exists(): st.image(str(GRAPH/name),use_container_width=True)
+    st.subheader('Diagnóstico dos erros')
+    tabs=st.tabs(['Tipo de imóvel','Bairro','Faixa de valor'])
+    for tab,k in zip(tabs,['tipo','bairro','faixa']):
+        with tab: show_table(f'erros_v2_{k}.csv')
+elif page=='Base de dados':
+    hero('DADOS REAIS • 2025–2026','Qualidade e cobertura','Dados oficiais do ITBI da Prefeitura de Porto Alegre.')
+    if audit:
+        parts=audit.get('particoes',{}); cols=st.columns(3)
+        cols[0].metric('Registros originais',f"{audit['originais']:,}".replace(',','.')); cols[1].metric('Registros utilizados',f'{sum(parts.values()):,}'.replace(',','.')); cols[2].metric('Bairros',audit.get('bairros','—'))
+        st.subheader('Divisão cronológica'); st.bar_chart(pd.Series(parts,name='Registros'))
+        st.subheader('Tipos de imóvel'); st.bar_chart(pd.Series(audit.get('tipos',{}),name='Registros'))
+        with st.expander('Auditoria completa'): st.json(audit)
+    st.markdown('[Fonte oficial dos dados](https://dadosabertos.poa.br/dataset/itbi)')
+else:
+    hero('PROJETO ACADÊMICO','Inteligência artificial aplicada','Estimativa de valores imobiliários com aprendizagem supervisionada.')
+    st.markdown('### Metodologia\nA aplicação utiliza redes MLP do Scikit-learn, atributos derivados das áreas e referências históricas de localização. O modelo selecionado combina uma rede geral e especialistas por tipo de imóvel, quando disponíveis.\n\n### Limitações\nA base não inclui características como acabamento, conservação ou quantidade de quartos. O modelo foi avaliado retrospectivamente e não substitui uma avaliação imobiliária.\n\n### Tecnologias\nPython · Pandas · NumPy · Scikit-learn · Streamlit')
