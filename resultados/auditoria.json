@@ -1,0 +1,44 @@
+{
+  "originais": 113118,
+  "ausentes_percentual": {
+    "numero_guia": 0.0,
+    "data_estimativa": 0.0,
+    "data_pagamento": 38.38,
+    "base_de_calculo": 11.72,
+    "perc_transmitido": 0.0,
+    "finalidade_construcao": 3.91,
+    "logradouro": 0.0,
+    "n_endereco": 0.0,
+    "n_unidade": 7.64,
+    "complemento_endereco": 61.48,
+    "bairro": 0.17,
+    "cep": 0.0,
+    "area_total_terreno": 0.0,
+    "area_constr_total": 3.9,
+    "area_constr_privativa": 3.9,
+    "ano_construcao": 15.7,
+    "n_matricula_reg_imoveis": 0.02,
+    "n_zona_reg_imoveis": 0.07,
+    "situacao": 0.0
+  },
+  "sem_duplicatas_exatas": 113118,
+  "guias_individuais": 89577,
+  "guias_pagas_integrais_impressas": 47249,
+  "residenciais": 28147,
+  "validos": 28096,
+  "particoes": {
+    "treino": 13871,
+    "teste": 7150,
+    "validacao": 5097
+  },
+  "tipos": {
+    "Apartamento": 21241,
+    "Casa": 4877
+  },
+  "bairros": 93,
+  "mediana": 340000.0,
+  "periodo": [
+    "2025-01-02",
+    "2026-11-25"
+  ]
+}

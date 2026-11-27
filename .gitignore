@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+
+# Ambientes virtuais
+venv/
+.venv/
+
+# Configurações locais
+.vscode/
+.env
+.streamlit/secrets.toml
+
+# Dados imobiliários
+dados/
+
+# Modelos treinados
+modelos/
+
+# Previsões individuais
+resultados/**/previsoes*.csv
